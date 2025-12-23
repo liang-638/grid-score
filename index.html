@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ping Pong Ball Egg Carton Bingo</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; }
+    video { width: 640px; height: 480px; border: 1px solid #ccc; }
+    canvas { display: none; }
+    #status, #targets { margin: 20px; font-size: 18px; }
+  </style>
+</head>
+<body>
+  <h1>Ping Pong Ball Egg Carton Bingo Game</h1>
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+  <button id="start">Start Game (Enable Webcam)</button>
+  <div id="status">Status: Waiting for carton detection...</div>
+  <div id="targets">Targets: None yet</div>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const status = document.getElementById('status');
+    const targetsDiv = document.getElementById('targets');
+    const startBtn = document.getElementById('start');
+
+    let gameStarted = false;
+    let targets = [];
+    const API_URL = 'https://YOUR_VERCEL_API_URL/api/detect'; // Replace with your Vercel URL
+
+    // Start webcam
+    async function startVideo() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+        video.srcObject = stream;
+      } catch (err) {
+        console.error('Webcam error:', err);
+        status.textContent = 'Error accessing webcam.';
+      }
+    }
+
+    // Capture frame as base64 JPEG
+    function captureImage() {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0);
+      return canvas.toDataURL('image/jpeg');
+    }
+
+    // Send image to backend for analysis
+    async function detect() {
+      const image = captureImage();
+      try {
+        const res = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ image }),
+        });
+        if (!res.ok) throw new Error('API error');
+        return await res.json();
+      } catch (err) {
+        console.error(err);
+        status.textContent = 'Detection failed. Try again.';
+        return { detected: false, filled: [] };
+      }
+    }
+
+    // Generate random targets (3-5 slots)
+    function generateRandomTargets(num) {
+      const gridLabels = [];
+      for (let row = 1; row <= 6; row++) {
+        for (let col = 1; col <= 5; col++) {
+          gridLabels.push(`${row}-${col}`);
+        }
+      }
+      return gridLabels.sort(() => 0.5 - Math.random()).slice(0, num);
+    }
+
+    // Display targets
+    function displayTargets(targets) {
+      targetsDiv.textContent = `Targets: ${targets.join(', ')}`;
+    }
+
+    // Game loop (every 2 seconds)
+    setInterval(async () => {
+      if (!video.srcObject) return; // Webcam not started
+      const data = await detect();
+      if (!gameStarted && data.detected) {
+        gameStarted = true;
+        const numTargets = Math.floor(Math.random() * 3) + 3; // 3-5
+        targets = generateRandomTargets(numTargets);
+        displayTargets(targets);
+        status.textContent = 'Game started! Throw balls into targets.';
+      }
+      if (gameStarted) {
+        const filled = data.filled || [];
+        const allFilled = targets.every(t => filled.includes(t));
+        if (allFilled) {
+          status.textContent = 'All targets filled! Game Complete!';
+          alert('Congratulations! Game Complete.');
+          gameStarted = false; // Reset for new game
+        } else {
+          status.textContent = `Filled: ${filled.join(', ')} | Remaining: ${targets.filter(t => !filled.includes(t)).join(', ')}`;
+        }
+      } else if (!data.detected) {
+        status.textContent = 'No egg carton detected. Point camera at carton to start.';
+      }
+    }, 2000);
+
+    // Start button handler
+    startBtn.addEventListener('click', () => {
+      startVideo();
+      startBtn.disabled = true;
+    });
+  </script>
+</body>
+</html>
